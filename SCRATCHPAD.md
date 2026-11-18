@@ -28,7 +28,6 @@
      corrects the questions and option lists in `js/questions.js`
   2. Choose a shared backend so sign-ups reach each other
      (`zero-cost-hosted-backend`); needs the owner's account
-  3. Rename the app (still "AP Planner")
 - **Open questions**:
   - Can seniors mentor, or only juniors?
   - Should a mentee be able to ask more than one mentor at once?

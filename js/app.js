@@ -31,7 +31,7 @@
     return n;
   }
 
-  const APP_NAME = 'AP Planner';
+  const APP_NAME = 'Mentor Match';
   const views = { start: $('view-start'), form: $('view-form'), matches: $('view-matches') };
   let me = null;
 
