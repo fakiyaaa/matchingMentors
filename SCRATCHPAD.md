@@ -16,24 +16,25 @@
 
 ## Current state
 
-- **Status**: NOT STARTED
-- **Active milestone**: M0
-- **Last session**: none yet
+- **Status**: M1 prototype working locally (web only)
+- **Active milestone**: M1, mentor matching
+- **Last session**: 2026-11-18. Built the role choice, questionnaire, and
+  matching (Decisions 054, 055). Verified by driving both sides in
+  headless Chrome: mentor signs up, mentee sees ranked mentors and
+  requests, mentor accepts, mentee sees contact. Not yet tried by the
+  owner on a phone.
 - **Next actions**:
-  1. Read `docs/path/00-why-we-build.md` and
-     `docs/path/01-first-prototype.md`
-  2. Decide the platform set (all five? skip tvOS? add Windows?)
-     → DECISIONS.md
-  3. Fill in AGENTS.md project identity sections (CLAUDE.md imports it)
-  4. Rename the app in `project.yml`, then the agent runs
-     `xcodegen generate` and builds iOS, tvOS, and macOS unsigned,
-     per apple/README.md
-  5. Open `android/` in Android Studio, rename `com.example.appname`
-  6. Enable GitHub Pages on main branch (+ `.nojekyll` if serving
-     `/.well-known/`)
-  7. Drop verification files in `/.well-known/` once the
-     `appID` / `package_name` / fingerprints are known
-- **Open questions**: none yet
+  1. Owner plays it on a phone (`python3 -m http.server 8080`) and
+     corrects the questions and option lists in `js/questions.js`
+  2. Choose a shared backend so sign-ups reach each other
+     (`zero-cost-hosted-backend`); needs the owner's account
+  3. Rename the app (still "AP Planner")
+- **Open questions**:
+  - Can seniors mentor, or only juniors?
+  - Should a mentee be able to ask more than one mentor at once?
+  - "Visa and paperwork" as a help topic is visible to the mentor the
+    mentee asks; is that acceptable, or should it be renamed or private?
+  - Are the rotation cities in `js/questions.js` the right list?
 
 ---
 

@@ -1262,3 +1262,48 @@ platform still maps tokens into its own idiom by hand (Android's
 `Theme.kt` slots, Windows control styles, Apple views), and Apple keeps
 system text styles for Dynamic Type. A deleted platform folder is
 skipped, not recreated.
+
+---
+
+## 054: Mentees choose their mentor; there is no coordinator
+*Date: 2026-11-18*
+
+Owner, 2026-11-18: *"lets do it without coordinator, lets just start off
+by asking is its a mentee or mentor, and what do they expect from them
+with multiple answers and other questions, and then somehow match"*
+
+A mentee answers the questionnaire, sees every mentor with open spots
+ranked by shared answers, and asks one mentor at a time. The mentor
+accepts or declines. Contact details appear only once a request is
+accepted. Mentees and mentors answer the same option lists (worded for
+each side) so a match is a plain overlap of answers.
+
+**Why**: the old spreadsheet paired people with no information. A hidden
+algorithm that assigns pairs would replace that with no say. Showing the
+shared answers ("Same city: Seoul · Help with: Coursework") lets both
+people judge the fit themselves, and the score only orders the list.
+
+**How to apply**: the weights live in `Match.WEIGHTS` (`js/match.js`);
+every weighted field must be a question both roles answer (checked in
+`js/match.test.js`). Never show the score as a number, and never write
+copy for a person: the note on a card is the person's own words.
+
+---
+
+## 055: Web only, and answers stay in the browser until a backend is chosen
+*Date: 2026-11-18*
+
+The app is the static web app alone. Profiles and requests are kept in
+`localStorage` behind the `API.*` functions in `js/api.js`; four sample
+mentors, labeled "Sample", stand in for sign-ups.
+
+**Why**: about ten mentees and a few dozen mentors a year, once a year,
+is a web form's job, not five native apps. People seeing each other's
+profiles needs a shared backend (`zero-cost-hosted-backend`), which needs
+the owner's account; the flow could be built and tried before that.
+
+**How to apply**: a backend replaces the bodies of `listProfiles`,
+`saveProfile`, `getMe`, `listRequests`, `sendRequest` and
+`setRequestStatus` and nothing else. Remove `js/samples.js` when real
+sign-ups are shared. The other platforms are 🚫 in PARITY.md until this
+decision is revisited.

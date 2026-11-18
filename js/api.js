@@ -57,19 +57,99 @@ const API = (() => {
     // FILL IN: check session expiry, call your auth refresh if needed
   }
 
-  // FILL IN: Add your specific API methods here
-  // Example:
-  // async function getTimeline(limit = 50, cursor) {
-  //   await refreshIfNeeded();
-  //   return get('/app.bsky.feed.getTimeline', { limit, cursor });
-  // }
+  /* ---- Profiles and requests ----
+   * Kept in this browser's storage until a shared backend exists; the
+   * function signatures are the seam a backend replaces. */
+  const STORE_KEY = 'mm_store_v1';
+  let memoryStore = null;
+
+  function emptyStore() { return { profiles: [], requests: [], meId: null }; }
+
+  function readStore() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch (e) { /* storage blocked: fall back to memory */ }
+    return memoryStore || emptyStore();
+  }
+
+  function writeStore(store) {
+    memoryStore = store;
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* memory only */ }
+  }
+
+  function newId() {
+    return (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+  }
+
+  async function listProfiles(role) {
+    const own = readStore().profiles.filter((p) => p.role === role);
+    const samples = role === 'mentor' && typeof SAMPLE_MENTORS !== 'undefined' ? SAMPLE_MENTORS : [];
+    return [...own, ...samples];
+  }
+
+  async function listLocalPeople() {
+    return readStore().profiles;
+  }
+
+  async function getMe() {
+    const s = readStore();
+    return s.profiles.find((p) => p.id === s.meId) || null;
+  }
+
+  async function setMe(id) {
+    const s = readStore();
+    s.meId = id;
+    writeStore(s);
+  }
+
+  async function saveProfile(profile) {
+    const s = readStore();
+    const saved = { ...profile, id: profile.id || newId(), updatedAt: new Date().toISOString() };
+    const i = s.profiles.findIndex((p) => p.id === saved.id);
+    if (i >= 0) s.profiles[i] = saved; else s.profiles.push(saved);
+    s.meId = saved.id;
+    writeStore(s);
+    return saved;
+  }
+
+  async function listRequests() {
+    return readStore().requests;
+  }
+
+  async function sendRequest(menteeId, mentorId) {
+    const s = readStore();
+    if (s.requests.some((r) => r.menteeId === menteeId && (r.status === 'pending' || r.status === 'accepted'))) {
+      throw new Error('You already have an open request. Cancel it first.');
+    }
+    const req = { id: newId(), menteeId, mentorId, status: 'pending', at: new Date().toISOString() };
+    s.requests.push(req);
+    writeStore(s);
+    return req;
+  }
+
+  async function setRequestStatus(id, status) {
+    const s = readStore();
+    const req = s.requests.find((r) => r.id === id);
+    if (!req) throw new Error('That request no longer exists.');
+    req.status = status;
+    writeStore(s);
+    return req;
+  }
 
   return {
     get,
     post,
     getAuthHeaders,
     refreshIfNeeded,
-    // Export your API methods here
+    listProfiles,
+    listLocalPeople,
+    getMe,
+    setMe,
+    saveProfile,
+    listRequests,
+    sendRequest,
+    setRequestStatus,
   };
 })();
 

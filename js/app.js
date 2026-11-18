@@ -1,175 +1,391 @@
 /**
- * App — Main Application Logic
+ * App: choose a role, answer the questions, see matches.
  *
- * Architecture: single IIFE wrapping the entire app.
- * Views are <section> elements toggled by showView().
- * Feature modules are nested IIFEs for encapsulation.
- *
- * Conventions:
- *  - $('id') is shorthand for document.getElementById
- *  - All API calls go through API (js/api.js)
- *  - State is plain JS objects/variables (no framework)
- *  - DOM updates use textContent (safe) or innerHTML (only with escHtml)
- *
- * See AGENTS.md for full conventions and DECISIONS.md for architecture choices.
+ * Views are <section> elements toggled by showView(). Every view has a
+ * URL (?view=form&role=mentee, ?view=matches). All data goes through
+ * API (js/api.js); matching is Match (js/match.js).
  */
 
-// Dark mode — flash-free init (runs before DOM renders)
 (function() {
-  const saved = localStorage.getItem('app_theme');
-  if (saved === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+  try {
+    const saved = localStorage.getItem('app_theme');
+    if (saved === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+  } catch (e) { /* storage blocked */ }
 })();
 
 (function () {
   'use strict';
 
-  /* ---- Helpers ---- */
   const $ = (id) => document.getElementById(id);
 
-  function escHtml(str) {
-    const d = document.createElement('div');
-    d.textContent = str;
-    return d.innerHTML;
+  function el(tag, props = {}, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (v == null || v === false) continue;
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = v;
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of kids.flat()) if (c != null && c !== false) n.append(c);
+    return n;
   }
 
-  function showLoading() { /* TODO: show global loading indicator */ }
-  function hideLoading() { /* TODO: hide global loading indicator */ }
+  const APP_NAME = 'AP Planner';
+  const views = { start: $('view-start'), form: $('view-form'), matches: $('view-matches') };
+  let me = null;
 
-  /* ---- DOM Refs ---- */
-  const authScreen = $('auth-screen');
-  const appScreen  = $('app-screen');
-  // Add more DOM refs as views are created:
-  // const viewHome = $('view-home');
-  // const navHomeBtn = $('nav-home-btn');
+  function labelFor(q, role) {
+    return typeof q.label === 'string' ? q.label : q.label[role];
+  }
 
-  /* ---- State ---- */
-  let currentView = 'home';
-  let currentItem = null;
-  // Player-level mute (?mute=1 door). Every player reads it, so a harness run
-  // is silent unless it opts in.
-  let playerMuted = false;
+  function showError(box, msg) {
+    box.textContent = msg;
+    box.hidden = !msg;
+  }
 
   /* ================================================================
      VIEW SYSTEM
   ================================================================ */
 
-  /**
-   * Switch the active view. Hides all views, shows the target.
-   * Updates sidebar nav active state and browser history.
-   *
-   * Wrapped in document.startViewTransition() when supported — gives
-   * us cross-view morphs at zero JS cost (analog to iOS
-   * .matchedTransitionSource + .zoom and Android sharedBounds). Falls
-   * back to instant swap when unsupported (Safari ≤ 18 / Firefox).
-   * The API auto-disables itself under prefers-reduced-motion.
-   *
-   * IntersectionObserver instances inside views MUST pass
-   * `root: document.getElementById('main-content')` since <main> is
-   * the scroll container (body is overflow:hidden flex-column).
-   * Disconnect observers when leaving the view to prevent memory leaks.
-   */
-  function showView(name, fromHistory = false) {
-    if (document.startViewTransition) {
-      document.startViewTransition(() => applyViewSwap(name, fromHistory));
-    } else {
-      applyViewSwap(name, fromHistory);
-    }
-  }
+  async function showView(name, opts = {}) {
+    const { role, fromHistory = false } = opts;
+    if (name === 'matches' && !me) name = 'start';
+    if (name === 'form' && !role) name = 'start';
 
-  function applyViewSwap(name, fromHistory) {
-    currentView = name;
+    if (name === 'start') await renderStart();
+    if (name === 'form') renderForm(role, me && me.role === role ? me : null);
+    if (name === 'matches') await renderMatches();
 
-    // Define your views and nav buttons here:
-    const views = {
-      // home: viewHome,
+    const swap = () => {
+      Object.entries(views).forEach(([n, v]) => { v.hidden = n !== name; });
+      $('top-actions').hidden = !me || name === 'start';
+      $('main-content').scrollTop = 0;
     };
-    const navBtns = {
-      // home: navHomeBtn,
-    };
+    if (document.startViewTransition && !fromHistory) document.startViewTransition(swap); else swap();
 
-    Object.entries(views).forEach(([n, el]) => {
-      if (el) { el.hidden = n !== name; }
-    });
-
-    Object.entries(navBtns).forEach(([n, btn]) => {
-      if (btn) {
-        btn.classList.toggle('active', n === name);
-        btn.setAttribute('aria-current', n === name ? 'page' : 'false');
-      }
-    });
-
-    // Close mobile sidebar on navigation
-    $('channels-sidebar')?.classList.remove('open');
-
-    if (!fromHistory) {
-      const url = name === 'home' ? '?' : `?view=${name}`;
-      history.pushState({ view: name }, '', url);
-      document.title = name === 'home' ? 'AP Planner' : `AP Planner — ${name}`;
-    }
-
-    // Stop/cleanup for views that need it when leaving:
-    // if (name !== 'tv') window.tvStop?.();
+    const url = name === 'start' ? '?' : name === 'form' ? `?view=form&role=${role}` : '?view=matches';
+    if (!fromHistory) history.pushState({ view: name, role }, '', url);
+    document.title = name === 'matches' ? `${APP_NAME}: matches` : APP_NAME;
   }
 
-  /* ================================================================
-     AUTH
-  ================================================================ */
-
-  // FILL IN: Your auth flow
-  // Example pattern:
-  // $('auth-form').addEventListener('submit', async (e) => {
-  //   e.preventDefault();
-  //   try {
-  //     const session = await API.login(handle, password);
-  //     localStorage.setItem('session', JSON.stringify(session));
-  //     authScreen.hidden = true;
-  //     appScreen.hidden = false;
-  //     init();
-  //   } catch (err) {
-  //     $('auth-error').textContent = err.message;
-  //     $('auth-error').hidden = false;
-  //   }
-  // });
-
-  /* ================================================================
-     INITIALIZATION
-  ================================================================ */
-
-  async function init() {
-    // Check for saved session
-    // If authenticated: hide auth, show app, load first view
-    // If not: show auth screen
-
-    // URL routing (deep links / bookmarks). The URL is the web's door — the
-    // twin of the native harness hooks in tools/app_config.py:
-    //   ?view=<tab>          APP_START_TAB     (also a real, shareable URL)
-    //   ?item=<id>           APP_START_ITEM    (also a real, shareable URL)
-    //   ?mute=1              APP_MUTE
-    //   ?door_seconds=<n>    APP_DOOR_SECONDS  (return home after n seconds)
-    const params = new URLSearchParams(window.location.search);
-    const urlView = params.get('view');
-    if (urlView) {
-      showView(urlView, true);
-    } else {
-      showView('home', true);
-    }
-    const urlItem = params.get('item');
-    if (urlItem) currentItem = urlItem; // FILL IN: open the item's detail view
-    if (params.get('mute') === '1') playerMuted = true;
-    const doorSeconds = Number(params.get('door_seconds'));
-    if (doorSeconds > 0) {
-      setTimeout(() => { currentItem = null; showView('home'); }, doorSeconds * 1000);
-    }
-  }
-
-  // Browser back/forward
   window.addEventListener('popstate', (e) => {
-    const view = e.state?.view || 'home';
-    showView(view, true);
+    const s = e.state || {};
+    showView(s.view || 'start', { role: s.role, fromHistory: true });
   });
+
+  /* ================================================================
+     START
+  ================================================================ */
+
+  document.querySelectorAll('.role-choice').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      me = null;
+      showView('form', { role: btn.dataset.role });
+    });
+  });
+
+  async function renderStart() {
+    const people = await API.listLocalPeople();
+    const list = $('local-people-list');
+    list.replaceChildren(...people.map((p) => el('li', {},
+      el('button', {
+        type: 'button', class: 'person-row',
+        onclick: async () => { await API.setMe(p.id); me = p; showView('matches'); },
+      },
+        el('span', { class: 'body-strong', text: p.name }),
+        el('span', { class: 'caption', text: p.role === 'mentor' ? 'Mentor' : 'Mentee' }),
+      ),
+    )));
+    $('local-people').hidden = people.length === 0;
+  }
+
+  $('switch-btn').addEventListener('click', () => showView('start'));
+  $('edit-btn').addEventListener('click', () => { if (me) showView('form', { role: me.role }); });
+
+  /* ================================================================
+     QUESTIONNAIRE
+  ================================================================ */
+
+  const form = $('profile-form');
+  let formRole = null;
+  let formProfile = null;
+
+  function choiceQuestion(q, role, value) {
+    const multi = q.type === 'multi';
+    const values = multi ? (value || []) : (value ? [value] : []);
+    const known = new Set(q.options);
+    const otherValues = values.filter((v) => !known.has(v));
+
+    const chips = q.options.map((opt) => el('label', { class: 'chip' },
+      el('input', { type: multi ? 'checkbox' : 'radio', name: q.id, value: opt, checked: values.includes(opt) }),
+      el('span', { text: opt }),
+    ));
+
+    let otherInput = null;
+    if (q.other) {
+      otherInput = el('input', {
+        type: 'text', class: 'field-input other-input', name: `${q.id}__other`,
+        'aria-label': `${labelFor(q, role)}: other`,
+        placeholder: multi ? 'Separate with commas' : '',
+        value: otherValues.join(', '),
+      });
+      otherInput.hidden = otherValues.length === 0;
+      const otherBox = el('input', {
+        type: multi ? 'checkbox' : 'radio', name: q.id, value: '__other', checked: otherValues.length > 0,
+      });
+      chips.push(el('label', { class: 'chip' }, otherBox, el('span', { text: 'Other' })));
+    }
+
+    const fs = el('fieldset', { class: 'question' },
+      el('legend', { class: 'body-strong', text: labelFor(q, role) + (q.required ? '' : ' (optional)') }),
+      el('div', { class: 'chips' }, chips),
+      otherInput,
+    );
+    if (otherInput) {
+      fs.addEventListener('change', () => {
+        const on = fs.querySelector('input[value="__other"]').checked;
+        otherInput.hidden = !on;
+        if (on && document.activeElement?.value === '__other') otherInput.focus();
+      });
+    }
+    return fs;
+  }
+
+  function textQuestion(q, role, value) {
+    const id = `q-${q.id}`;
+    const input = q.type === 'textarea'
+      ? el('textarea', { id, name: q.id, class: 'field-input', rows: '3' })
+      : el('input', { id, name: q.id, type: 'text', class: 'field-input', autocomplete: q.id === 'name' ? 'name' : 'off' });
+    input.value = value || '';
+    return el('div', { class: 'field-group' },
+      el('label', { for: id, class: 'body-strong field-label', text: labelFor(q, role) + (q.required ? '' : ' (optional)') }),
+      q.hint ? el('p', { class: 'caption', text: q.hint }) : null,
+      input,
+    );
+  }
+
+  function renderForm(role, profile) {
+    formRole = role;
+    formProfile = profile;
+    $('form-heading').textContent = role === 'mentor' ? 'About you as a mentor' : 'About you as a mentee';
+    showError($('form-error'), '');
+    const fields = QUESTIONS
+      .filter((q) => !q.roles || q.roles.includes(role))
+      .map((q) => (q.type === 'single' || q.type === 'multi')
+        ? choiceQuestion(q, role, profile && profile[q.id])
+        : textQuestion(q, role, profile && profile[q.id]));
+    form.replaceChildren(...fields,
+      el('button', { type: 'submit', class: 'btn btn-primary btn-full', text: role === 'mentor' ? 'Save and see requests' : 'Save and see mentors' }));
+  }
+
+  function readForm() {
+    const data = new FormData(form);
+    const out = {};
+    for (const q of QUESTIONS.filter((q) => !q.roles || q.roles.includes(formRole))) {
+      if (q.type === 'multi' || q.type === 'single') {
+        let vals = data.getAll(q.id).filter((v) => v !== '__other');
+        if (data.getAll(q.id).includes('__other')) {
+          const typed = String(data.get(`${q.id}__other`) || '');
+          const parts = q.type === 'multi' ? typed.split(',') : [typed];
+          vals = vals.concat(parts.map((s) => s.trim()).filter(Boolean));
+        }
+        out[q.id] = q.type === 'multi' ? vals : (vals[0] || '');
+      } else {
+        out[q.id] = String(data.get(q.id) || '').trim();
+      }
+    }
+    return out;
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const answers = readForm();
+    const missing = QUESTIONS
+      .filter((q) => q.required && (!q.roles || q.roles.includes(formRole)))
+      .filter((q) => (Array.isArray(answers[q.id]) ? answers[q.id].length === 0 : !answers[q.id]))
+      .map((q) => labelFor(q, formRole));
+    if (missing.length) {
+      showError($('form-error'), `Still needed: ${missing.join('; ')}`);
+      $('main-content').scrollTop = 0;
+      return;
+    }
+    try {
+      me = await API.saveProfile({ ...answers, role: formRole, id: formProfile?.id });
+      showView('matches');
+    } catch (err) {
+      showError($('form-error'), err.message);
+    }
+  });
+
+  /* ================================================================
+     MATCHES
+  ================================================================ */
+
+  const COMMON_LABELS = [
+    ['city', 'Same city'],
+    ['support', 'Help with'],
+    ['majors', 'Majors'],
+    ['languages', 'Languages'],
+    ['interests', 'Interests'],
+    ['frequency', 'Meeting'],
+    ['format', 'Meet by'],
+  ];
+
+  function commonList(result) {
+    const rows = COMMON_LABELS
+      .map(([key, label]) => {
+        const v = result.shared[key];
+        const items = Array.isArray(v) ? v : (v ? [v] : []);
+        return items.length ? [el('dt', { class: 'caption', text: label }), el('dd', { class: 'chips' }, items.map((t) => el('span', { class: 'tag', text: t })))] : null;
+      })
+      .filter(Boolean);
+    if (!rows.length) return el('p', { class: 'caption', text: 'Nothing in common from the answers.' });
+    return el('dl', { class: 'common' }, rows.flat());
+  }
+
+  function note(text, who) {
+    return text ? el('blockquote', { class: 'note', 'aria-label': `In ${who}'s words` }, text) : null;
+  }
+
+  function personHeader(p, extra) {
+    return el('div', { class: 'card-head' },
+      el('span', { class: 'body-strong', text: p.name }),
+      p.sample ? el('span', { class: 'badge', text: 'Sample' }) : null,
+      el('span', { class: 'caption', text: [p.city, extra].filter(Boolean).join(' · ') }),
+    );
+  }
+
+  function takenCounts(requests) {
+    const taken = {};
+    requests.filter((r) => r.status === 'accepted').forEach((r) => { taken[r.mentorId] = (taken[r.mentorId] || 0) + 1; });
+    return taken;
+  }
+
+  async function act(fn) {
+    try { await fn(); await renderMatches(); } catch (err) { showError($('matches-error'), err.message); }
+  }
+
+  async function renderMatches() {
+    showError($('matches-error'), '');
+    try {
+      if (me.role === 'mentor') await renderMentor(); else await renderMentee();
+    } catch (err) {
+      showError($('matches-error'), err.message);
+    }
+  }
+
+  async function renderMentee() {
+    $('matches-heading').textContent = 'Mentors for you';
+    const [mentors, requests] = await Promise.all([API.listProfiles('mentor'), API.listRequests()]);
+    const byId = Object.fromEntries(mentors.map((m) => [m.id, m]));
+    const mine = requests.filter((r) => r.menteeId === me.id);
+    const accepted = mine.find((r) => r.status === 'accepted');
+    const pending = mine.find((r) => r.status === 'pending');
+    const declined = new Set(mine.filter((r) => r.status === 'declined').map((r) => r.mentorId));
+    const body = $('matches-body');
+
+    if (accepted && byId[accepted.mentorId]) {
+      const m = byId[accepted.mentorId];
+      $('matches-heading').textContent = 'Your mentor';
+      body.replaceChildren(el('article', { class: 'card match-card is-matched' },
+        personHeader(m),
+        el('p', {}, el('span', { class: 'caption', text: 'Contact ' }), el('span', { class: 'body-strong', text: m.contact || '' })),
+        commonList(Match.compare(me, m)),
+        note(m.note, m.name),
+      ));
+      return;
+    }
+
+    const ranked = Match.rankMentors(me, mentors.filter((m) => !declined.has(m.id)), takenCounts(requests));
+    if (!ranked.length) {
+      body.replaceChildren(el('div', { class: 'card empty' },
+        el('p', { class: 'body-strong', text: 'No mentors with open spots yet.' })));
+      return;
+    }
+
+    body.replaceChildren(...ranked.map((r) => {
+      const m = r.mentor;
+      const isPending = pending && pending.mentorId === m.id;
+      let action;
+      if (isPending) {
+        action = el('div', { class: 'card-actions' },
+          el('span', { class: 'caption', text: m.sample ? 'Requested. Sample mentors cannot reply.' : `Requested. Waiting for ${m.name}.` }),
+          el('button', { type: 'button', class: 'btn btn-ghost', text: 'Cancel request', onclick: () => act(() => API.setRequestStatus(pending.id, 'cancelled')) }));
+      } else {
+        action = el('div', { class: 'card-actions' },
+          el('button', {
+            type: 'button', class: 'btn btn-primary', text: 'Ask to be my mentor', disabled: !!pending,
+            onclick: () => act(() => API.sendRequest(me.id, m.id)),
+          }));
+      }
+      return el('article', { class: 'card match-card' + (isPending ? ' is-pending' : '') },
+        personHeader(m),
+        commonList(r),
+        r.notOffered.length ? el('p', { class: 'caption', text: `Not listed: ${r.notOffered.join(', ')}` }) : null,
+        note(m.note, m.name),
+        action,
+      );
+    }));
+  }
+
+  async function renderMentor() {
+    $('matches-heading').textContent = 'Your mentees';
+    const [mentees, requests] = await Promise.all([API.listProfiles('mentee'), API.listRequests()]);
+    const byId = Object.fromEntries(mentees.map((m) => [m.id, m]));
+    const toMe = requests.filter((r) => r.mentorId === me.id && byId[r.menteeId]);
+    const accepted = toMe.filter((r) => r.status === 'accepted');
+    const pending = toMe.filter((r) => r.status === 'pending');
+    const cap = Match.capacityOf(me);
+    const full = accepted.length >= cap;
+    const body = $('matches-body');
+
+    const sections = [el('p', { class: 'tabular', text: `${accepted.length} of ${cap} spots taken` })];
+
+    if (accepted.length) {
+      sections.push(el('h3', { class: 'section-header', text: 'Matched' }), ...accepted.map((r) => {
+        const t = byId[r.menteeId];
+        return el('article', { class: 'card match-card is-matched' },
+          personHeader(t),
+          el('p', {}, el('span', { class: 'caption', text: 'Contact ' }), el('span', { class: 'body-strong', text: t.contact || '' })),
+          commonList(Match.compare(t, me)),
+          note(t.note, t.name));
+      }));
+    }
+
+    sections.push(el('h3', { class: 'section-header', text: 'Requests' }));
+    if (!pending.length) {
+      sections.push(el('div', { class: 'card empty' }, el('p', { class: 'body-strong', text: 'No requests yet.' })));
+    } else {
+      sections.push(...pending.map((r) => {
+        const t = byId[r.menteeId];
+        const result = Match.compare(t, me);
+        return el('article', { class: 'card match-card' },
+          personHeader(t),
+          commonList(result),
+          result.notOffered.length ? el('p', { class: 'caption', text: `Also hoping for: ${result.notOffered.join(', ')}` }) : null,
+          note(t.note, t.name),
+          el('div', { class: 'card-actions' },
+            full ? el('span', { class: 'caption', text: 'Your spots are full.' }) : null,
+            el('button', { type: 'button', class: 'btn btn-ghost', text: 'Decline', onclick: () => act(() => API.setRequestStatus(r.id, 'declined')) }),
+            el('button', { type: 'button', class: 'btn btn-primary', text: 'Accept', disabled: full, onclick: () => act(() => API.setRequestStatus(r.id, 'accepted')) })));
+      }));
+    }
+    body.replaceChildren(...sections);
+  }
 
   /* ================================================================
      BOOT
   ================================================================ */
+
+  async function init() {
+    me = await API.getMe();
+    const params = new URLSearchParams(window.location.search);
+    const view = params.get('view') || (me ? 'matches' : 'start');
+    const role = params.get('role');
+    history.replaceState({ view, role }, '', window.location.search || '?');
+    showView(view, { role, fromHistory: true });
+  }
+
   init();
 })();
