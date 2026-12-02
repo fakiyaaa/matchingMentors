@@ -34,6 +34,7 @@
   const APP_NAME = 'Mentor Match';
   const views = { start: $('view-start'), form: $('view-form'), matches: $('view-matches'), coordinate: $('view-coordinate') };
   let me = null;
+  let coordinatorIn = false;
 
   function labelFor(q, role) {
     return typeof q.label === 'string' ? q.label : q.label[role];
@@ -53,15 +54,15 @@
     if (name === 'matches' && !me) name = 'start';
     if (name === 'form' && !role) name = 'start';
 
-    if (name === 'start') await renderStart();
     if (name === 'form') renderForm(role, me && me.role === role ? me : null);
     if (name === 'matches') await renderMatches();
     if (name === 'coordinate') await renderCoordinator();
 
     const swap = () => {
       Object.entries(views).forEach(([n, v]) => { v.hidden = n !== name; });
-      $('top-actions').hidden = name === 'start' || (!me && name !== 'coordinate');
-      $('edit-btn').hidden = !me || name === 'coordinate';
+      $('top-actions').hidden = !(name === 'matches' || (name === 'coordinate' && coordinatorIn));
+      $('edit-btn').hidden = name !== 'matches';
+      $('switch-btn').hidden = name !== 'coordinate';
       $('main-content').scrollTop = 0;
     };
     if (document.startViewTransition && !fromHistory) document.startViewTransition(swap); else swap();
@@ -87,23 +88,8 @@
     });
   });
 
-  async function renderStart() {
-    const people = await API.listLocalPeople();
-    const list = $('local-people-list');
-    list.replaceChildren(...people.map((p) => el('li', {},
-      el('button', {
-        type: 'button', class: 'person-row',
-        onclick: async () => { await API.setMe(p.id); me = p; showView('matches'); },
-      },
-        el('span', { class: 'body-strong', text: p.name }),
-        el('span', { class: 'caption', text: p.role === 'mentor' ? 'Mentor' : 'Mentee' }),
-      ),
-    )));
-    $('local-people').hidden = people.length === 0;
-  }
-
   $('coordinate-choice').addEventListener('click', () => showView('coordinate'));
-  $('switch-btn').addEventListener('click', () => showView('start'));
+  $('switch-btn').addEventListener('click', async () => { await API.signOut(); showView('coordinate'); });
   $('edit-btn').addEventListener('click', () => { if (me) showView('form', { role: me.role }); });
 
   /* ================================================================
@@ -280,7 +266,7 @@
 
   async function renderMentee() {
     $('matches-heading').textContent = 'Your mentor';
-    const [mentors, requests] = await Promise.all([API.listProfiles('mentor'), API.listRequests()]);
+    const [mentors, requests] = await Promise.all([API.listProfiles('mentor'), API.listMatches()]);
     const byId = Object.fromEntries(mentors.map((m) => [m.id, m]));
     const accepted = requests.find((r) => r.menteeId === me.id && r.status === 'accepted' && byId[r.mentorId]);
     const body = $('matches-body');
@@ -299,7 +285,7 @@
 
   async function renderMentor() {
     $('matches-heading').textContent = 'Your mentees';
-    const [mentees, requests] = await Promise.all([API.listProfiles('mentee'), API.listRequests()]);
+    const [mentees, requests] = await Promise.all([API.listProfiles('mentee'), API.listMatches()]);
     const byId = Object.fromEntries(mentees.map((m) => [m.id, m]));
     const accepted = requests.filter((r) => r.mentorId === me.id && r.status === 'accepted' && byId[r.menteeId]);
     const sections = [el('p', { class: 'tabular', text: `${accepted.length} of ${Match.capacityOf(me)} spots taken` })];
@@ -356,9 +342,37 @@
         el('button', { type: 'button', class: 'btn btn-primary', text: `Match with ${m.name}`, onclick: () => coordAct(() => API.createMatch(t.id, m.id)) })));
   }
 
+  function signInForm() {
+    const form = el('form', { class: 'card sign-in', novalidate: true },
+      el('div', { class: 'field-group' },
+        el('label', { for: 'coord-email', class: 'body-strong field-label', text: 'Email' }),
+        el('input', { id: 'coord-email', name: 'email', type: 'email', class: 'field-input', autocomplete: 'username' })),
+      el('div', { class: 'field-group' },
+        el('label', { for: 'coord-password', class: 'body-strong field-label', text: 'Password' }),
+        el('input', { id: 'coord-password', name: 'password', type: 'password', class: 'field-input', autocomplete: 'current-password' })),
+      el('button', { type: 'submit', class: 'btn btn-primary btn-full', text: 'Sign in' }));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const data = new FormData(form);
+      try {
+        await API.signInCoordinator(String(data.get('email')).trim(), String(data.get('password')));
+        showView('coordinate', { fromHistory: true });
+      } catch (err) {
+        showError($('coordinate-error'), err.message);
+      }
+    });
+    return form;
+  }
+
   async function renderCoordinator() {
     showError($('coordinate-error'), '');
-    const [mentees, mentors, requests] = await Promise.all([API.listProfiles('mentee'), API.listProfiles('mentor'), API.listRequests()]);
+    coordinatorIn = await API.isCoordinator();
+    $('import-btn').hidden = !coordinatorIn;
+    if (!coordinatorIn) {
+      $('coordinate-body').replaceChildren(signInForm());
+      return;
+    }
+    const [mentees, mentors, requests] = await Promise.all([API.listProfiles('mentee'), API.listProfiles('mentor'), API.listMatches()]);
     const byId = Object.fromEntries([...mentees, ...mentors].map((p) => [p.id, p]));
     const matches = requests.filter((r) => r.status === 'accepted' && byId[r.menteeId] && byId[r.mentorId]);
     const matched = new Set(matches.map((r) => r.menteeId));
@@ -392,7 +406,7 @@
         el('p', {}, el('span', { class: 'body-strong', text: m.name }), el('span', { class: 'caption', text: ` ${m.contact || ''}` })),
         commonList(Match.compare(t, m)),
         el('div', { class: 'card-actions' },
-          el('button', { type: 'button', class: 'btn btn-ghost', text: 'Undo match', onclick: () => coordAct(() => API.setRequestStatus(r.id, 'cancelled')) })));
+          el('button', { type: 'button', class: 'btn btn-ghost', text: 'Undo match', onclick: () => coordAct(() => API.undoMatch(r.id)) })));
     }));
 
     sections.push(el('h3', { class: 'section-header', text: `Mentors (${mentors.length})` }),
@@ -407,7 +421,7 @@
   ================================================================ */
 
   async function init() {
-    me = await API.getMe();
+    try { me = await API.getMe(); } catch (err) { me = null; }
     const params = new URLSearchParams(window.location.search);
     const view = params.get('view') || (me ? 'matches' : 'start');
     const role = params.get('role');
