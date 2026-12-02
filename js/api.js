@@ -57,96 +57,91 @@ const API = (() => {
     // FILL IN: check session expiry, call your auth refresh if needed
   }
 
-  /* ---- Profiles and requests ----
-   * Kept in this browser's storage until a shared backend exists; the
-   * function signatures are the seam a backend replaces. */
-  const STORE_KEY = 'mm_store_v1';
-  let memoryStore = null;
+  /* ---- Profiles and matches, in Supabase ----
+   * Row-level security in supabase/schema.sql decides who reads what.
+   * Mentees and mentors sign in anonymously (tied to this browser); a
+   * coordinator signs in with email and password. */
+  const SUPABASE_URL = 'https://eppxqrresmoqgxxvjfdm.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_0vhRxDqhj9j5W8TAVedttQ_z5_FIe1p';
+  let client = null;
 
-  function emptyStore() { return { profiles: [], requests: [], meId: null }; }
-
-  function readStore() {
-    try {
-      const raw = localStorage.getItem(STORE_KEY);
-      if (raw) return JSON.parse(raw);
-    } catch (e) { /* storage blocked: fall back to memory */ }
-    return memoryStore || emptyStore();
+  function db() {
+    if (!client) client = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    return client;
   }
 
-  function writeStore(store) {
-    memoryStore = store;
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) { /* memory only */ }
+  function check({ data, error }) {
+    if (error) throw new Error(error.message);
+    return data;
   }
 
-  function newId() {
-    return (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+  const toProfile = (row) => ({ ...row.data, id: row.id, role: row.role, imported: row.imported });
+
+  function toRow(profile) {
+    const { id, role, imported, updatedAt, ...data } = profile;
+    return { role, data, updated_at: new Date().toISOString() };
+  }
+
+  async function currentUser() {
+    return (await db().auth.getSession()).data.session?.user || null;
   }
 
   async function listProfiles(role) {
-    const own = readStore().profiles.filter((p) => p.role === role);
-    const samples = role === 'mentor' && typeof SAMPLE_MENTORS !== 'undefined' ? SAMPLE_MENTORS : [];
-    return [...own, ...samples];
-  }
-
-  async function listLocalPeople() {
-    return readStore().profiles.filter((p) => !p.imported);
-  }
-
-  /** Adds or updates sign-ups by id; does not change who "me" is. */
-  async function importProfiles(profiles) {
-    const s = readStore();
-    for (const p of profiles) {
-      const saved = { ...p, updatedAt: new Date().toISOString() };
-      const i = s.profiles.findIndex((x) => x.id === p.id);
-      if (i >= 0) s.profiles[i] = saved; else s.profiles.push(saved);
-    }
-    writeStore(s);
+    if (!(await currentUser())) return [];
+    return check(await db().from('profiles').select('*').eq('role', role)).map(toProfile);
   }
 
   async function getMe() {
-    const s = readStore();
-    return s.profiles.find((p) => p.id === s.meId) || null;
-  }
-
-  async function setMe(id) {
-    const s = readStore();
-    s.meId = id;
-    writeStore(s);
+    const user = await currentUser();
+    if (!user) return null;
+    const row = check(await db().from('profiles').select('*').eq('user_id', user.id).maybeSingle());
+    return row ? toProfile(row) : null;
   }
 
   async function saveProfile(profile) {
-    const s = readStore();
-    const saved = { ...profile, id: profile.id || newId(), updatedAt: new Date().toISOString() };
-    const i = s.profiles.findIndex((p) => p.id === saved.id);
-    if (i >= 0) s.profiles[i] = saved; else s.profiles.push(saved);
-    s.meId = saved.id;
-    writeStore(s);
-    return saved;
+    const user = (await currentUser()) || check(await db().auth.signInAnonymously()).user;
+    const row = { ...toRow(profile), user_id: user.id };
+    return toProfile(check(await db().from('profiles').upsert(row, { onConflict: 'user_id' }).select().single()));
   }
 
-  async function listRequests() {
-    return readStore().requests;
+  /** Adds or updates sign-ups by id (coordinator only). */
+  async function importProfiles(profiles) {
+    const rows = profiles.map((p) => ({ ...toRow(p), id: p.id, user_id: null, imported: true }));
+    check(await db().from('profiles').upsert(rows, { onConflict: 'id' }));
+  }
+
+  async function listMatches() {
+    if (!(await currentUser())) return [];
+    return check(await db().from('matches').select('*'))
+      .map((m) => ({ id: m.id, menteeId: m.mentee_id, mentorId: m.mentor_id, status: 'accepted' }));
   }
 
   /** The coordinator pairs a mentee with a mentor; the pair is final. */
   async function createMatch(menteeId, mentorId) {
-    const s = readStore();
-    if (s.requests.some((r) => r.menteeId === menteeId && r.status === 'accepted')) {
-      throw new Error('That mentee is already matched. Undo the match first.');
-    }
-    const req = { id: newId(), menteeId, mentorId, status: 'accepted', by: 'coordinator', at: new Date().toISOString() };
-    s.requests.push(req);
-    writeStore(s);
-    return req;
+    const { error } = await db().from('matches').insert({ mentee_id: menteeId, mentor_id: mentorId });
+    if (error?.code === '23505') throw new Error('That mentee is already matched. Undo the match first.');
+    if (error) throw new Error(error.message);
   }
 
-  async function setRequestStatus(id, status) {
-    const s = readStore();
-    const req = s.requests.find((r) => r.id === id);
-    if (!req) throw new Error('That request no longer exists.');
-    req.status = status;
-    writeStore(s);
-    return req;
+  async function undoMatch(id) {
+    check(await db().from('matches').delete().eq('id', id));
+  }
+
+  async function isCoordinator() {
+    if (!(await currentUser())) return false;
+    return check(await db().rpc('is_coordinator')) === true;
+  }
+
+  async function signInCoordinator(email, password) {
+    check(await db().auth.signInWithPassword({ email, password }));
+    if (!(await isCoordinator())) {
+      await db().auth.signOut();
+      throw new Error('This account is not a coordinator.');
+    }
+  }
+
+  async function signOut() {
+    check(await db().auth.signOut());
   }
 
   return {
@@ -155,14 +150,15 @@ const API = (() => {
     getAuthHeaders,
     refreshIfNeeded,
     listProfiles,
-    listLocalPeople,
-    importProfiles,
-    createMatch,
     getMe,
-    setMe,
     saveProfile,
-    listRequests,
-    setRequestStatus,
+    importProfiles,
+    listMatches,
+    createMatch,
+    undoMatch,
+    isCoordinator,
+    signInCoordinator,
+    signOut,
   };
 })();
 
