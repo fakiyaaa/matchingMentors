@@ -54,7 +54,24 @@ const Match = (() => {
       .sort((a, b) => b.score - a.score || norm(a.mentor.name).localeCompare(norm(b.mentor.name)));
   }
 
-  return { WEIGHTS, compare, rankMentors, capacityOf };
+  /**
+   * A first draft of pairs for the coordinator to review: each mentee,
+   * in the order given, gets their best mentor who still has a spot.
+   * Returns { menteeId: mentorId }; a mentee with no open mentor is left out.
+   */
+  function suggestPairs(mentees, mentors, takenByMentorId = {}) {
+    const taken = { ...takenByMentorId };
+    const pairs = {};
+    for (const mentee of mentees) {
+      const best = rankMentors(mentee, mentors, taken)[0];
+      if (!best) continue;
+      pairs[mentee.id] = best.mentor.id;
+      taken[best.mentor.id] = (taken[best.mentor.id] || 0) + 1;
+    }
+    return pairs;
+  }
+
+  return { WEIGHTS, compare, rankMentors, capacityOf, suggestPairs };
 })();
 
 if (typeof module !== 'undefined') module.exports = { Match };

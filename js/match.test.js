@@ -50,6 +50,20 @@ test('rankMentors leaves out mentors whose spots are full', () => {
   assert.deepEqual(ranked.map((r) => r.mentor.id), ['m2']);
 });
 
+test('suggestPairs gives each mentee their best mentor with a spot left', () => {
+  const mentors = [
+    { id: 'seoul', name: 'Seoul mentor', city: 'Seoul', capacity: '1' },
+    { id: 'other', name: 'Other mentor', city: 'Berlin', capacity: '2' },
+  ];
+  const second = { ...mentee, id: 'e2' };
+  assert.deepEqual(Match.suggestPairs([mentee, second], mentors), { e1: 'seoul', e2: 'other' });
+});
+
+test('suggestPairs counts existing matches and leaves out mentees with no open mentor', () => {
+  const mentors = [{ id: 'm1', name: 'One', capacity: '1' }];
+  assert.deepEqual(Match.suggestPairs([mentee], mentors, { m1: 1 }), {});
+});
+
 test('every weighted field is a question both roles answer', () => {
   for (const key of Object.keys(Match.WEIGHTS)) {
     const q = QUESTIONS.find((x) => x.id === key);
