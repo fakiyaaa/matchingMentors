@@ -18,22 +18,25 @@
 
 - **Status**: M1 prototype working locally (web only)
 - **Active milestone**: M1, mentor matching
-- **Last session**: 2026-11-18. Built the role choice, questionnaire, and
-  matching (Decisions 054, 055). Verified by driving both sides in
-  headless Chrome: mentor signs up, mentee sees ranked mentors and
-  requests, mentor accepts, mentee sees contact. Not yet tried by the
-  owner on a phone.
+- **Last session**: 2026-12-02. Replaced mentee-chooses with a
+  coordinator who pairs people (Decision 056): CSV import of a Google
+  Form's responses, a coordinator page with ranked mentors and one
+  Suggested per mentee, Match and Undo. Mentees and mentors now wait to
+  be matched. Verified in headless Chrome: import, suggest, match, undo,
+  and a mentee seeing their mentor after a match on the same device. Not
+  yet tried by the owner.
 - **Next actions**:
-  1. Owner plays it on a phone (`python3 -m http.server 8080`) and
-     corrects the questions and option lists in `js/questions.js`
-  2. Choose a shared backend so sign-ups reach each other
-     (`zero-cost-hosted-backend`); needs the owner's account
+  1. Owner tries the coordinator page with a real Google Form export
+  2. Choose a shared backend so people see their match on their own
+     device (`zero-cost-hosted-backend`); needs the owner's account, and
+     the coordinator page then needs a sign-in
 - **Open questions**:
   - Can seniors mentor, or only juniors?
-  - Should a mentee be able to ask more than one mentor at once?
-  - "Visa and paperwork" as a help topic is visible to the mentor the
-    mentee asks; is that acceptable, or should it be renamed or private?
+  - "Visa and paperwork" is visible to the coordinator and the matched
+    mentor; is that acceptable?
   - Are the rotation cities in `js/questions.js` the right list?
+- **Known unrelated failure**: `tools/test_pulse_render.mjs` has one
+  failing case on main ("an unreplied 2-star review needs attention").
 
 ---
 

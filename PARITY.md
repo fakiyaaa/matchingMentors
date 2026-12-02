@@ -90,6 +90,9 @@ When shipping any user-facing feature:
 
 | Verb | Web | iOS | macOS | tvOS | Android | Notes |
 |---|---|---|---|---|---|---|
+| Answer the mentee or mentor questionnaire | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | Web only (Decision 055) |
+| Pair mentees with mentors (coordinator) | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | Web only (Decisions 055, 056); sign-ups imported as CSV |
+| See who you are matched with | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | Same device only until a shared backend exists |
 | <!-- add verbs here as you ship them --> | | | | | | |
 
 ---

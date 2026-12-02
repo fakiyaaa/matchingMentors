@@ -1266,7 +1266,7 @@ skipped, not recreated.
 ---
 
 ## 054: Mentees choose their mentor; there is no coordinator
-*Date: 2026-11-18*
+*Date: 2026-11-18. Superseded by 056.*
 
 Owner, 2026-11-18: *"lets do it without coordinator, lets just start off
 by asking is its a mentee or mentor, and what do they expect from them
@@ -1307,3 +1307,32 @@ the owner's account; the flow could be built and tried before that.
 `setRequestStatus` and nothing else. Remove `js/samples.js` when real
 sign-ups are shared. The other platforms are 🚫 in PARITY.md until this
 decision is revisited.
+
+---
+
+## 056: A coordinator pairs mentees with mentors; sign-ups arrive as a CSV
+*Date: 2026-12-02. Supersedes 054.*
+
+Owner, 2026-12-02: *"i think not the mentee should be the one choosing
+but we should have a coordinator who would be able to look around and
+match people"*, then *"lets do that"* to a Google Form whose responses the
+coordinator imports as CSV, ahead of a shared backend.
+
+Mentees and mentors answer the questionnaire and wait. The coordinator
+imports the sign-ups, sees each waiting mentee with their best-fitting
+mentors and what they share, and makes the match. A match is final (no
+accept step) and can be undone. One mentor per mentee is marked
+Suggested (`Match.suggestPairs`), counting spots already taken; the
+coordinator decides.
+
+**Why**: a person who knows the students looks around and judges the
+fit; the shared answers stay on screen so that judgment is informed, and
+the suggestion is a starting point, never an automatic assignment.
+Sign-ups live in each person's browser until a backend exists (055), so
+a form export is the cheapest way for one person to see everyone.
+
+**How to apply**: CSV columns map to questions by id or by either
+role's label (`js/import.js`, tested in `js/import.test.js`); a re-import
+keeps each person's id, so matches survive it. Matches are `requests`
+with status `accepted` made by `API.createMatch`. The coordinator page
+has no sign-in yet; it needs one when a shared backend arrives.
