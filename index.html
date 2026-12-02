@@ -47,7 +47,26 @@
     </header>
 
     <main id="main-content">
-      <section id="view-start" class="view" aria-labelledby="start-heading">
+      <section id="view-auth" class="view" aria-labelledby="auth-heading" hidden>
+        <div class="view-inner">
+          <h2 class="view-heading" id="auth-heading">Sign in</h2>
+          <div id="auth-error" class="error-banner" hidden role="alert"></div>
+          <form id="auth-form" class="card sign-in" novalidate>
+            <div class="field-group">
+              <label for="auth-email" class="body-strong field-label">Email</label>
+              <input id="auth-email" type="email" class="field-input" autocomplete="username">
+            </div>
+            <div class="field-group">
+              <label for="auth-password" class="body-strong field-label">Password</label>
+              <input id="auth-password" type="password" class="field-input" autocomplete="current-password">
+            </div>
+            <button type="submit" class="btn btn-primary btn-full" id="auth-submit">Sign in</button>
+          </form>
+          <button type="button" class="btn btn-ghost btn-full" id="auth-toggle">Create an account</button>
+        </div>
+      </section>
+
+      <section id="view-start" class="view" aria-labelledby="start-heading" hidden>
         <div class="view-inner">
           <h2 class="view-heading" id="start-heading">Are you a mentee or a mentor?</h2>
           <div class="role-choices">
@@ -59,7 +78,7 @@
               <span class="body-strong">Mentor</span>
               <span class="caption">Junior or senior in a rotation city</span>
             </button>
-            <button type="button" class="role-choice" id="coordinate-choice">
+            <button type="button" class="role-choice" id="coordinate-choice" hidden>
               <span class="body-strong">Coordinator</span>
               <span class="caption">Pairs mentees with mentors</span>
             </button>
@@ -78,7 +97,6 @@
       <section id="view-matches" class="view" aria-labelledby="matches-heading" hidden>
         <div class="view-inner">
           <h2 class="view-heading" id="matches-heading"></h2>
-          <p class="caption local-note">Open this site in the same browser to see your match.</p>
           <div id="matches-error" class="error-banner" hidden role="alert"></div>
           <div id="matches-body"></div>
         </div>

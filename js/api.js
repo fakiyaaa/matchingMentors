@@ -59,8 +59,8 @@ const API = (() => {
 
   /* ---- Profiles and matches, in Supabase ----
    * Row-level security in supabase/schema.sql decides who reads what.
-   * Mentees and mentors sign in anonymously (tied to this browser); a
-   * coordinator signs in with email and password. */
+   * Everyone signs in with email and password; a coordinator is an
+   * account whose email is in the coordinators table. */
   const SUPABASE_URL = 'https://eppxqrresmoqgxxvjfdm.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_0vhRxDqhj9j5W8TAVedttQ_z5_FIe1p';
   let client = null;
@@ -99,7 +99,8 @@ const API = (() => {
   }
 
   async function saveProfile(profile) {
-    const user = (await currentUser()) || check(await db().auth.signInAnonymously()).user;
+    const user = await currentUser();
+    if (!user) throw new Error('Sign in first.');
     const row = { ...toRow(profile), user_id: user.id };
     return toProfile(check(await db().from('profiles').upsert(row, { onConflict: 'user_id' }).select().single()));
   }
@@ -132,12 +133,13 @@ const API = (() => {
     return check(await db().rpc('is_coordinator')) === true;
   }
 
-  async function signInCoordinator(email, password) {
+  async function signIn(email, password) {
     check(await db().auth.signInWithPassword({ email, password }));
-    if (!(await isCoordinator())) {
-      await db().auth.signOut();
-      throw new Error('This account is not a coordinator.');
-    }
+  }
+
+  /** Returns false when the project still asks new accounts to confirm their email. */
+  async function signUp(email, password) {
+    return !!check(await db().auth.signUp({ email, password })).session;
   }
 
   async function signOut() {
@@ -157,7 +159,9 @@ const API = (() => {
     createMatch,
     undoMatch,
     isCoordinator,
-    signInCoordinator,
+    currentUser,
+    signIn,
+    signUp,
     signOut,
   };
 })();

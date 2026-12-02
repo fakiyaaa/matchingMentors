@@ -32,8 +32,9 @@
   }
 
   const APP_NAME = 'Mentor Match';
-  const views = { start: $('view-start'), form: $('view-form'), matches: $('view-matches'), coordinate: $('view-coordinate') };
+  const views = { auth: $('view-auth'), start: $('view-start'), form: $('view-form'), matches: $('view-matches'), coordinate: $('view-coordinate') };
   let me = null;
+  let user = null;
   let coordinatorIn = false;
 
   function labelFor(q, role) {
@@ -51,23 +52,25 @@
 
   async function showView(name, opts = {}) {
     const { role, fromHistory = false } = opts;
+    if (!user) name = 'auth';
+    if (user && name === 'auth') name = 'start';
     if (name === 'matches' && !me) name = 'start';
     if (name === 'form' && !role) name = 'start';
 
+    if (name === 'start') $('coordinate-choice').hidden = !coordinatorIn;
     if (name === 'form') renderForm(role, me && me.role === role ? me : null);
     if (name === 'matches') await renderMatches();
     if (name === 'coordinate') await renderCoordinator();
 
     const swap = () => {
       Object.entries(views).forEach(([n, v]) => { v.hidden = n !== name; });
-      $('top-actions').hidden = !(name === 'matches' || (name === 'coordinate' && coordinatorIn));
+      $('top-actions').hidden = name === 'auth';
       $('edit-btn').hidden = name !== 'matches';
-      $('switch-btn').hidden = name !== 'coordinate';
       $('main-content').scrollTop = 0;
     };
     if (document.startViewTransition && !fromHistory) document.startViewTransition(swap); else swap();
 
-    const url = name === 'start' ? '?' : name === 'form' ? `?view=form&role=${role}` : `?view=${name}`;
+    const url = name === 'start' || name === 'auth' ? '?' : name === 'form' ? `?view=form&role=${role}` : `?view=${name}`;
     if (!fromHistory) history.pushState({ view: name, role }, '', url);
     document.title = name === 'matches' ? `${APP_NAME}: matches` : APP_NAME;
   }
@@ -81,7 +84,7 @@
      START
   ================================================================ */
 
-  document.querySelectorAll('.role-choice').forEach((btn) => {
+  document.querySelectorAll('.role-choice[data-role]').forEach((btn) => {
     btn.addEventListener('click', () => {
       me = null;
       showView('form', { role: btn.dataset.role });
@@ -89,7 +92,52 @@
   });
 
   $('coordinate-choice').addEventListener('click', () => showView('coordinate'));
-  $('switch-btn').addEventListener('click', async () => { await API.signOut(); showView('coordinate'); });
+  $('switch-btn').addEventListener('click', async () => {
+    await API.signOut();
+    user = null; me = null; coordinatorIn = false;
+    showView('auth');
+  });
+
+  /* ================================================================
+     SIGN IN / SIGN UP
+  ================================================================ */
+
+  let signingUp = false;
+
+  function renderAuthMode() {
+    $('auth-heading').textContent = signingUp ? 'Create an account' : 'Sign in';
+    $('auth-submit').textContent = signingUp ? 'Create account' : 'Sign in';
+    $('auth-toggle').textContent = signingUp ? 'I already have an account' : 'Create an account';
+    $('auth-password').autocomplete = signingUp ? 'new-password' : 'current-password';
+    showError($('auth-error'), '');
+  }
+
+  $('auth-toggle').addEventListener('click', () => { signingUp = !signingUp; renderAuthMode(); });
+
+  $('auth-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = $('auth-email').value.trim();
+    const password = $('auth-password').value;
+    if (!email || !password) { showError($('auth-error'), 'Enter your email and a password.'); return; }
+    try {
+      if (signingUp && !(await API.signUp(email, password))) {
+        showError($('auth-error'), 'Check your email to confirm your account, then sign in.');
+        return;
+      }
+      if (!signingUp) await API.signIn(email, password);
+      $('auth-password').value = '';
+      await loadSession();
+      showView(me ? 'matches' : coordinatorIn ? 'coordinate' : 'start');
+    } catch (err) {
+      showError($('auth-error'), err.message);
+    }
+  });
+
+  async function loadSession() {
+    user = await API.currentUser();
+    me = user ? await API.getMe() : null;
+    coordinatorIn = user ? await API.isCoordinator() : false;
+  }
   $('edit-btn').addEventListener('click', () => { if (me) showView('form', { role: me.role }); });
 
   /* ================================================================
@@ -342,34 +390,11 @@
         el('button', { type: 'button', class: 'btn btn-primary', text: `Match with ${m.name}`, onclick: () => coordAct(() => API.createMatch(t.id, m.id)) })));
   }
 
-  function signInForm() {
-    const form = el('form', { class: 'card sign-in', novalidate: true },
-      el('div', { class: 'field-group' },
-        el('label', { for: 'coord-email', class: 'body-strong field-label', text: 'Email' }),
-        el('input', { id: 'coord-email', name: 'email', type: 'email', class: 'field-input', autocomplete: 'username' })),
-      el('div', { class: 'field-group' },
-        el('label', { for: 'coord-password', class: 'body-strong field-label', text: 'Password' }),
-        el('input', { id: 'coord-password', name: 'password', type: 'password', class: 'field-input', autocomplete: 'current-password' })),
-      el('button', { type: 'submit', class: 'btn btn-primary btn-full', text: 'Sign in' }));
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const data = new FormData(form);
-      try {
-        await API.signInCoordinator(String(data.get('email')).trim(), String(data.get('password')));
-        showView('coordinate', { fromHistory: true });
-      } catch (err) {
-        showError($('coordinate-error'), err.message);
-      }
-    });
-    return form;
-  }
-
   async function renderCoordinator() {
     showError($('coordinate-error'), '');
-    coordinatorIn = await API.isCoordinator();
     $('import-btn').hidden = !coordinatorIn;
     if (!coordinatorIn) {
-      $('coordinate-body').replaceChildren(signInForm());
+      $('coordinate-body').replaceChildren(waitingCard('This account is not a coordinator.'));
       return;
     }
     const [mentees, mentors, requests] = await Promise.all([API.listProfiles('mentee'), API.listProfiles('mentor'), API.listMatches()]);
@@ -421,9 +446,10 @@
   ================================================================ */
 
   async function init() {
-    try { me = await API.getMe(); } catch (err) { me = null; }
+    try { await loadSession(); } catch (err) { user = null; me = null; }
+    renderAuthMode();
     const params = new URLSearchParams(window.location.search);
-    const view = params.get('view') || (me ? 'matches' : 'start');
+    const view = params.get('view') || (me ? 'matches' : coordinatorIn ? 'coordinate' : 'start');
     const role = params.get('role');
     history.replaceState({ view, role }, '', window.location.search || '?');
     showView(view, { role, fromHistory: true });
