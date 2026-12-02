@@ -95,6 +95,8 @@
   $('switch-btn').addEventListener('click', async () => {
     await API.signOut();
     user = null; me = null; coordinatorIn = false;
+    signingUp = false;
+    renderAuthMode();
     showView('auth');
   });
 
@@ -214,7 +216,21 @@
         : textQuestion(q, role, profile && profile[q.id]));
     form.replaceChildren(...fields,
       el('button', { type: 'submit', class: 'btn btn-primary btn-full', text: 'Save' }));
+    syncContactField();
   }
+
+  function syncContactField() {
+    const input = $('q-contact');
+    if (!input) return;
+    const method = form.querySelector('input[name="contactMethod"]:checked')?.value;
+    const q = QUESTIONS.find((x) => x.id === 'contact');
+    input.closest('.field-group').hidden = !method;
+    form.querySelector('label[for="q-contact"]').textContent = q.labelByMethod[method] || q.label;
+    input.type = method === 'Email' ? 'email' : 'text';
+    input.placeholder = method === 'Email' ? 'name@example.com' : method ? '@username' : '';
+  }
+
+  form.addEventListener('change', (e) => { if (e.target.name === 'contactMethod') syncContactField(); });
 
   function readForm() {
     const data = new FormData(form);
@@ -308,6 +324,10 @@
     }
   }
 
+  function contactText(p) {
+    return [p.contactMethod, p.contact].filter(Boolean).join(': ');
+  }
+
   function waitingCard(text) {
     return el('div', { class: 'card empty' }, el('p', { class: 'body-strong', text }));
   }
@@ -325,7 +345,7 @@
     const m = byId[accepted.mentorId];
     body.replaceChildren(el('article', { class: 'card match-card is-matched' },
       personHeader(m),
-      el('p', {}, el('span', { class: 'caption', text: 'Contact ' }), el('span', { class: 'body-strong', text: m.contact || '' })),
+      el('p', {}, el('span', { class: 'caption', text: 'Contact ' }), el('span', { class: 'body-strong', text: contactText(m) })),
       commonList(Match.compare(me, m)),
       note(m.note, m.name),
     ));
@@ -342,7 +362,7 @@
       const t = byId[r.menteeId];
       return el('article', { class: 'card match-card is-matched' },
         personHeader(t),
-        el('p', {}, el('span', { class: 'caption', text: 'Contact ' }), el('span', { class: 'body-strong', text: t.contact || '' })),
+        el('p', {}, el('span', { class: 'caption', text: 'Contact ' }), el('span', { class: 'body-strong', text: contactText(t) })),
         commonList(Match.compare(t, me)),
         note(t.note, t.name));
     }));
@@ -427,8 +447,8 @@
       const t = byId[r.menteeId];
       const m = byId[r.mentorId];
       return el('article', { class: 'card match-card is-matched' },
-        el('p', {}, el('span', { class: 'body-strong', text: t.name }), el('span', { class: 'caption', text: ` ${t.contact || ''}` })),
-        el('p', {}, el('span', { class: 'body-strong', text: m.name }), el('span', { class: 'caption', text: ` ${m.contact || ''}` })),
+        el('p', {}, el('span', { class: 'body-strong', text: t.name }), el('span', { class: 'caption', text: ` ${contactText(t)}` })),
+        el('p', {}, el('span', { class: 'body-strong', text: m.name }), el('span', { class: 'caption', text: ` ${contactText(m)}` })),
         commonList(Match.compare(t, m)),
         el('div', { class: 'card-actions' },
           el('button', { type: 'button', class: 'btn btn-ghost', text: 'Undo match', onclick: () => coordAct(() => API.undoMatch(r.id)) })));

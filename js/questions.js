@@ -8,9 +8,15 @@ const QUESTIONS = [
     label: 'Your name',
   },
   {
+    id: 'contactMethod', type: 'single', required: true, other: false,
+    label: 'Where would you like to be contacted?',
+    options: ['Email', 'Telegram', 'Instagram'],
+  },
+  {
     id: 'contact', type: 'text', required: true,
-    label: 'Email or messaging handle',
-    hint: 'Shown only to the person you match with.',
+    label: 'Your email or username',
+    labelByMethod: { Email: 'Your email', Telegram: 'Your Telegram username', Instagram: 'Your Instagram username' },
+    hint: 'Shown only to your coordinator and the person you match with.',
   },
   {
     id: 'city', type: 'single', required: true, other: true,
