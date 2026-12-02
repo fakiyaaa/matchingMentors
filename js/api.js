@@ -89,7 +89,18 @@ const API = (() => {
   }
 
   async function listLocalPeople() {
-    return readStore().profiles;
+    return readStore().profiles.filter((p) => !p.imported);
+  }
+
+  /** Adds or updates sign-ups by id; does not change who "me" is. */
+  async function importProfiles(profiles) {
+    const s = readStore();
+    for (const p of profiles) {
+      const saved = { ...p, updatedAt: new Date().toISOString() };
+      const i = s.profiles.findIndex((x) => x.id === p.id);
+      if (i >= 0) s.profiles[i] = saved; else s.profiles.push(saved);
+    }
+    writeStore(s);
   }
 
   async function getMe() {
@@ -128,6 +139,18 @@ const API = (() => {
     return req;
   }
 
+  /** The coordinator pairs a mentee with a mentor; the pair is final. */
+  async function createMatch(menteeId, mentorId) {
+    const s = readStore();
+    if (s.requests.some((r) => r.menteeId === menteeId && r.status === 'accepted')) {
+      throw new Error('That mentee is already matched. Undo the match first.');
+    }
+    const req = { id: newId(), menteeId, mentorId, status: 'accepted', by: 'coordinator', at: new Date().toISOString() };
+    s.requests.push(req);
+    writeStore(s);
+    return req;
+  }
+
   async function setRequestStatus(id, status) {
     const s = readStore();
     const req = s.requests.find((r) => r.id === id);
@@ -144,6 +167,8 @@ const API = (() => {
     refreshIfNeeded,
     listProfiles,
     listLocalPeople,
+    importProfiles,
+    createMatch,
     getMe,
     setMe,
     saveProfile,

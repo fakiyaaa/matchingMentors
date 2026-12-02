@@ -32,7 +32,7 @@
   }
 
   const APP_NAME = 'Mentor Match';
-  const views = { start: $('view-start'), form: $('view-form'), matches: $('view-matches') };
+  const views = { start: $('view-start'), form: $('view-form'), matches: $('view-matches'), coordinate: $('view-coordinate') };
   let me = null;
 
   function labelFor(q, role) {
@@ -56,15 +56,17 @@
     if (name === 'start') await renderStart();
     if (name === 'form') renderForm(role, me && me.role === role ? me : null);
     if (name === 'matches') await renderMatches();
+    if (name === 'coordinate') await renderCoordinator();
 
     const swap = () => {
       Object.entries(views).forEach(([n, v]) => { v.hidden = n !== name; });
-      $('top-actions').hidden = !me || name === 'start';
+      $('top-actions').hidden = name === 'start' || (!me && name !== 'coordinate');
+      $('edit-btn').hidden = !me || name === 'coordinate';
       $('main-content').scrollTop = 0;
     };
     if (document.startViewTransition && !fromHistory) document.startViewTransition(swap); else swap();
 
-    const url = name === 'start' ? '?' : name === 'form' ? `?view=form&role=${role}` : '?view=matches';
+    const url = name === 'start' ? '?' : name === 'form' ? `?view=form&role=${role}` : `?view=${name}`;
     if (!fromHistory) history.pushState({ view: name, role }, '', url);
     document.title = name === 'matches' ? `${APP_NAME}: matches` : APP_NAME;
   }
@@ -100,6 +102,7 @@
     $('local-people').hidden = people.length === 0;
   }
 
+  $('coordinate-choice').addEventListener('click', () => showView('coordinate'));
   $('switch-btn').addEventListener('click', () => showView('start'));
   $('edit-btn').addEventListener('click', () => { if (me) showView('form', { role: me.role }); });
 
@@ -372,6 +375,93 @@
       }));
     }
     body.replaceChildren(...sections);
+  }
+
+  /* ================================================================
+     COORDINATOR
+  ================================================================ */
+
+  $('import-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const { profiles, skipped } = Import.toProfiles(await file.text(), QUESTIONS);
+      await API.importProfiles(profiles);
+      const msg = `Imported ${profiles.length} sign-ups.` + (skipped ? ` Skipped ${skipped} ${skipped === 1 ? 'row' : 'rows'} with no role or name.` : '');
+      showError($('import-result'), msg);
+      await renderCoordinator();
+    } catch (err) {
+      showError($('coordinate-error'), err.message);
+    }
+  });
+
+  async function coordAct(fn) {
+    try { await fn(); await renderCoordinator(); } catch (err) { showError($('coordinate-error'), err.message); }
+  }
+
+  function spotsText(m, taken) {
+    return `${taken[m.id] || 0} of ${Match.capacityOf(m)} spots taken`;
+  }
+
+  function mentorOption(t, r, taken, suggested) {
+    const m = r.mentor;
+    return el('div', { class: 'option' },
+      el('div', { class: 'card-head' },
+        el('span', { class: 'body-strong', text: m.name }),
+        suggested ? el('span', { class: 'badge', text: 'Suggested' }) : null,
+        m.sample ? el('span', { class: 'badge', text: 'Sample' }) : null,
+        el('span', { class: 'caption', text: [m.city, spotsText(m, taken)].filter(Boolean).join(' · ') })),
+      commonList(r),
+      r.notOffered.length ? el('p', { class: 'caption', text: `Not listed: ${r.notOffered.join(', ')}` }) : null,
+      el('div', { class: 'card-actions' },
+        el('button', { type: 'button', class: 'btn btn-primary', text: `Match with ${m.name}`, onclick: () => coordAct(() => API.createMatch(t.id, m.id)) })));
+  }
+
+  async function renderCoordinator() {
+    showError($('coordinate-error'), '');
+    const [mentees, mentors, requests] = await Promise.all([API.listProfiles('mentee'), API.listProfiles('mentor'), API.listRequests()]);
+    const byId = Object.fromEntries([...mentees, ...mentors].map((p) => [p.id, p]));
+    const matches = requests.filter((r) => r.status === 'accepted' && byId[r.menteeId] && byId[r.mentorId]);
+    const matched = new Set(matches.map((r) => r.menteeId));
+    const taken = takenCounts(matches);
+    const waiting = mentees.filter((t) => !matched.has(t.id));
+    const suggested = Match.suggestPairs(waiting, mentors, taken);
+    const sections = [el('h3', { class: 'section-header', text: `Waiting (${waiting.length})` })];
+
+    if (!waiting.length) sections.push(el('div', { class: 'card empty' }, el('p', { class: 'body-strong', text: 'No mentees waiting.' })));
+    for (const t of waiting) {
+      const ranked = Match.rankMentors(t, mentors, taken);
+      const i = ranked.findIndex((r) => r.mentor.id === suggested[t.id]);
+      if (i > 0) ranked.unshift(...ranked.splice(i, 1));
+      const [top, rest] = [ranked.slice(0, 3), ranked.slice(3)];
+      sections.push(el('article', { class: 'card match-card' },
+        personHeader(t, 'Mentee'),
+        (t.support || []).length ? el('p', { class: 'caption', text: `Hoping for: ${t.support.join(', ')}` }) : null,
+        note(t.note, t.name),
+        ranked.length ? null : el('p', { class: 'caption', text: 'No mentor has a spot left.' }),
+        top.map((r) => mentorOption(t, r, taken, r.mentor.id === suggested[t.id])),
+        rest.length ? el('details', {}, el('summary', { class: 'caption', text: `Other mentors (${rest.length})` }),
+          rest.map((r) => mentorOption(t, r, taken, false))) : null));
+    }
+
+    sections.push(el('h3', { class: 'section-header', text: `Matched (${matches.length})` }));
+    sections.push(...matches.map((r) => {
+      const t = byId[r.menteeId];
+      const m = byId[r.mentorId];
+      return el('article', { class: 'card match-card is-matched' },
+        el('p', {}, el('span', { class: 'body-strong', text: t.name }), el('span', { class: 'caption', text: ` ${t.contact || ''}` })),
+        el('p', {}, el('span', { class: 'body-strong', text: m.name }), el('span', { class: 'caption', text: ` ${m.contact || ''}` })),
+        commonList(Match.compare(t, m)),
+        el('div', { class: 'card-actions' },
+          el('button', { type: 'button', class: 'btn btn-ghost', text: 'Undo match', onclick: () => coordAct(() => API.setRequestStatus(r.id, 'cancelled')) })));
+    }));
+
+    sections.push(el('h3', { class: 'section-header', text: `Mentors (${mentors.length})` }),
+      el('ul', { class: 'people-list' }, mentors.map((m) => el('li', { class: 'person-row' },
+        el('span', { class: 'body-strong', text: m.name }),
+        el('span', { class: 'caption', text: spotsText(m, taken) })))));
+    $('coordinate-body').replaceChildren(...sections);
   }
 
   /* ================================================================
