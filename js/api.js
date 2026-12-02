@@ -128,17 +128,6 @@ const API = (() => {
     return readStore().requests;
   }
 
-  async function sendRequest(menteeId, mentorId) {
-    const s = readStore();
-    if (s.requests.some((r) => r.menteeId === menteeId && (r.status === 'pending' || r.status === 'accepted'))) {
-      throw new Error('You already have an open request. Cancel it first.');
-    }
-    const req = { id: newId(), menteeId, mentorId, status: 'pending', at: new Date().toISOString() };
-    s.requests.push(req);
-    writeStore(s);
-    return req;
-  }
-
   /** The coordinator pairs a mentee with a mentor; the pair is final. */
   async function createMatch(menteeId, mentorId) {
     const s = readStore();
@@ -173,7 +162,6 @@ const API = (() => {
     setMe,
     saveProfile,
     listRequests,
-    sendRequest,
     setRequestStatus,
   };
 })();

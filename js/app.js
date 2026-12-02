@@ -179,7 +179,7 @@
         ? choiceQuestion(q, role, profile && profile[q.id])
         : textQuestion(q, role, profile && profile[q.id]));
     form.replaceChildren(...fields,
-      el('button', { type: 'submit', class: 'btn btn-primary btn-full', text: role === 'mentor' ? 'Save and see requests' : 'Save and see mentors' }));
+      el('button', { type: 'submit', class: 'btn btn-primary btn-full', text: 'Save' }));
   }
 
   function readForm() {
@@ -265,10 +265,6 @@
     return taken;
   }
 
-  async function act(fn) {
-    try { await fn(); await renderMatches(); } catch (err) { showError($('matches-error'), err.message); }
-  }
-
   async function renderMatches() {
     showError($('matches-error'), '');
     try {
@@ -278,103 +274,45 @@
     }
   }
 
+  function waitingCard(text) {
+    return el('div', { class: 'card empty' }, el('p', { class: 'body-strong', text }));
+  }
+
   async function renderMentee() {
-    $('matches-heading').textContent = 'Mentors for you';
+    $('matches-heading').textContent = 'Your mentor';
     const [mentors, requests] = await Promise.all([API.listProfiles('mentor'), API.listRequests()]);
     const byId = Object.fromEntries(mentors.map((m) => [m.id, m]));
-    const mine = requests.filter((r) => r.menteeId === me.id);
-    const accepted = mine.find((r) => r.status === 'accepted');
-    const pending = mine.find((r) => r.status === 'pending');
-    const declined = new Set(mine.filter((r) => r.status === 'declined').map((r) => r.mentorId));
+    const accepted = requests.find((r) => r.menteeId === me.id && r.status === 'accepted' && byId[r.mentorId]);
     const body = $('matches-body');
-
-    if (accepted && byId[accepted.mentorId]) {
-      const m = byId[accepted.mentorId];
-      $('matches-heading').textContent = 'Your mentor';
-      body.replaceChildren(el('article', { class: 'card match-card is-matched' },
-        personHeader(m),
-        el('p', {}, el('span', { class: 'caption', text: 'Contact ' }), el('span', { class: 'body-strong', text: m.contact || '' })),
-        commonList(Match.compare(me, m)),
-        note(m.note, m.name),
-      ));
+    if (!accepted) {
+      body.replaceChildren(waitingCard('Your coordinator will pair you with a mentor.'));
       return;
     }
-
-    const ranked = Match.rankMentors(me, mentors.filter((m) => !declined.has(m.id)), takenCounts(requests));
-    if (!ranked.length) {
-      body.replaceChildren(el('div', { class: 'card empty' },
-        el('p', { class: 'body-strong', text: 'No mentors with open spots yet.' })));
-      return;
-    }
-
-    body.replaceChildren(...ranked.map((r) => {
-      const m = r.mentor;
-      const isPending = pending && pending.mentorId === m.id;
-      let action;
-      if (isPending) {
-        action = el('div', { class: 'card-actions' },
-          el('span', { class: 'caption', text: m.sample ? 'Requested. Sample mentors cannot reply.' : `Requested. Waiting for ${m.name}.` }),
-          el('button', { type: 'button', class: 'btn btn-ghost', text: 'Cancel request', onclick: () => act(() => API.setRequestStatus(pending.id, 'cancelled')) }));
-      } else {
-        action = el('div', { class: 'card-actions' },
-          el('button', {
-            type: 'button', class: 'btn btn-primary', text: 'Ask to be my mentor', disabled: !!pending,
-            onclick: () => act(() => API.sendRequest(me.id, m.id)),
-          }));
-      }
-      return el('article', { class: 'card match-card' + (isPending ? ' is-pending' : '') },
-        personHeader(m),
-        commonList(r),
-        r.notOffered.length ? el('p', { class: 'caption', text: `Not listed: ${r.notOffered.join(', ')}` }) : null,
-        note(m.note, m.name),
-        action,
-      );
-    }));
+    const m = byId[accepted.mentorId];
+    body.replaceChildren(el('article', { class: 'card match-card is-matched' },
+      personHeader(m),
+      el('p', {}, el('span', { class: 'caption', text: 'Contact ' }), el('span', { class: 'body-strong', text: m.contact || '' })),
+      commonList(Match.compare(me, m)),
+      note(m.note, m.name),
+    ));
   }
 
   async function renderMentor() {
     $('matches-heading').textContent = 'Your mentees';
     const [mentees, requests] = await Promise.all([API.listProfiles('mentee'), API.listRequests()]);
     const byId = Object.fromEntries(mentees.map((m) => [m.id, m]));
-    const toMe = requests.filter((r) => r.mentorId === me.id && byId[r.menteeId]);
-    const accepted = toMe.filter((r) => r.status === 'accepted');
-    const pending = toMe.filter((r) => r.status === 'pending');
-    const cap = Match.capacityOf(me);
-    const full = accepted.length >= cap;
-    const body = $('matches-body');
-
-    const sections = [el('p', { class: 'tabular', text: `${accepted.length} of ${cap} spots taken` })];
-
-    if (accepted.length) {
-      sections.push(el('h3', { class: 'section-header', text: 'Matched' }), ...accepted.map((r) => {
-        const t = byId[r.menteeId];
-        return el('article', { class: 'card match-card is-matched' },
-          personHeader(t),
-          el('p', {}, el('span', { class: 'caption', text: 'Contact ' }), el('span', { class: 'body-strong', text: t.contact || '' })),
-          commonList(Match.compare(t, me)),
-          note(t.note, t.name));
-      }));
-    }
-
-    sections.push(el('h3', { class: 'section-header', text: 'Requests' }));
-    if (!pending.length) {
-      sections.push(el('div', { class: 'card empty' }, el('p', { class: 'body-strong', text: 'No requests yet.' })));
-    } else {
-      sections.push(...pending.map((r) => {
-        const t = byId[r.menteeId];
-        const result = Match.compare(t, me);
-        return el('article', { class: 'card match-card' },
-          personHeader(t),
-          commonList(result),
-          result.notOffered.length ? el('p', { class: 'caption', text: `Also hoping for: ${result.notOffered.join(', ')}` }) : null,
-          note(t.note, t.name),
-          el('div', { class: 'card-actions' },
-            full ? el('span', { class: 'caption', text: 'Your spots are full.' }) : null,
-            el('button', { type: 'button', class: 'btn btn-ghost', text: 'Decline', onclick: () => act(() => API.setRequestStatus(r.id, 'declined')) }),
-            el('button', { type: 'button', class: 'btn btn-primary', text: 'Accept', disabled: full, onclick: () => act(() => API.setRequestStatus(r.id, 'accepted')) })));
-      }));
-    }
-    body.replaceChildren(...sections);
+    const accepted = requests.filter((r) => r.mentorId === me.id && r.status === 'accepted' && byId[r.menteeId]);
+    const sections = [el('p', { class: 'tabular', text: `${accepted.length} of ${Match.capacityOf(me)} spots taken` })];
+    if (!accepted.length) sections.push(waitingCard('Your coordinator will pair you with mentees.'));
+    sections.push(...accepted.map((r) => {
+      const t = byId[r.menteeId];
+      return el('article', { class: 'card match-card is-matched' },
+        personHeader(t),
+        el('p', {}, el('span', { class: 'caption', text: 'Contact ' }), el('span', { class: 'body-strong', text: t.contact || '' })),
+        commonList(Match.compare(t, me)),
+        note(t.note, t.name));
+    }));
+    $('matches-body').replaceChildren(...sections);
   }
 
   /* ================================================================
