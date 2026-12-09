@@ -152,7 +152,7 @@
 
   function choiceQuestion(q, role, value) {
     const multi = q.type === 'multi';
-    const values = multi ? (value || []) : (value ? [value] : []);
+    const values = [].concat(value || []);
     const known = new Set(q.options);
     const otherValues = values.filter((v) => !known.has(v));
 
@@ -213,21 +213,47 @@
       .filter((q) => !q.roles || q.roles.includes(role))
       .map((q) => (q.type === 'single' || q.type === 'multi')
         ? choiceQuestion(q, role, profile && profile[q.id])
-        : textQuestion(q, role, profile && profile[q.id]));
+        : q.type === 'contacts'
+          ? contactQuestions(q, profile)
+          : textQuestion(q, role, profile && profile[q.id]));
     form.replaceChildren(...fields,
       el('button', { type: 'submit', class: 'btn btn-primary btn-full', text: 'Save' }));
     syncContactField();
   }
 
+  function savedContacts(p) {
+    if (!p) return {};
+    if (p.contact && typeof p.contact === 'object') return p.contact;
+    const method = [].concat(p.contactMethod || [])[0];
+    return method && p.contact ? { [method]: p.contact } : {};
+  }
+
+  function contactQuestions(q, profile) {
+    const saved = savedContacts(profile);
+    return el('div', { id: 'contact-fields' },
+      q.hint ? el('p', { class: 'caption', text: q.hint }) : null,
+      ...Object.entries(q.labelByMethod).map(([method, label]) => {
+        const id = `q-contact-${method}`;
+        const input = el('input', {
+          id, name: `contact__${method}`, class: 'field-input', autocomplete: 'off',
+          type: method === 'Email' ? 'email' : 'text',
+          placeholder: method === 'Email' ? 'name@example.com' : '@username',
+        });
+        input.value = saved[method] || '';
+        return el('div', { class: 'field-group', 'data-method': method },
+          el('label', { for: id, class: 'body-strong field-label', text: label }),
+          input,
+        );
+      }));
+  }
+
   function syncContactField() {
-    const input = $('q-contact');
-    if (!input) return;
-    const method = form.querySelector('input[name="contactMethod"]:checked')?.value;
-    const q = QUESTIONS.find((x) => x.id === 'contact');
-    input.closest('.field-group').hidden = !method;
-    form.querySelector('label[for="q-contact"]').textContent = q.labelByMethod[method] || q.label;
-    input.type = method === 'Email' ? 'email' : 'text';
-    input.placeholder = method === 'Email' ? 'name@example.com' : method ? '@username' : '';
+    const chosen = new Set([...form.querySelectorAll('input[name="contactMethod"]:checked')].map((x) => x.value));
+    form.querySelectorAll('.field-group[data-method]').forEach((g) => { g.hidden = !chosen.has(g.dataset.method); });
+    const box = $('contact-fields');
+    if (box) box.hidden = chosen.size === 0;
+    const emailInput = $('q-contact-Email');
+    if (emailInput && chosen.has('Email') && !emailInput.value) emailInput.value = user?.email || '';
   }
 
   form.addEventListener('change', (e) => { if (e.target.name === 'contactMethod') syncContactField(); });
@@ -244,6 +270,11 @@
           vals = vals.concat(parts.map((s) => s.trim()).filter(Boolean));
         }
         out[q.id] = q.type === 'multi' ? vals : (vals[0] || '');
+      } else if (q.type === 'contacts') {
+        const chosen = data.getAll('contactMethod');
+        out[q.id] = Object.fromEntries(chosen
+          .map((m) => [m, String(data.get(`contact__${m}`) || '').trim()])
+          .filter(([, v]) => v));
       } else {
         out[q.id] = String(data.get(q.id) || '').trim();
       }
@@ -255,9 +286,13 @@
     e.preventDefault();
     const answers = readForm();
     const missing = QUESTIONS
-      .filter((q) => q.required && (!q.roles || q.roles.includes(formRole)))
+      .filter((q) => q.required && (!q.roles || q.roles.includes(formRole)) && q.type !== 'contacts')
       .filter((q) => (Array.isArray(answers[q.id]) ? answers[q.id].length === 0 : !answers[q.id]))
       .map((q) => labelFor(q, formRole));
+    const contactQ = QUESTIONS.find((q) => q.type === 'contacts');
+    for (const m of answers.contactMethod || []) {
+      if (!answers.contact?.[m]) missing.push(contactQ.labelByMethod[m]);
+    }
     if (missing.length) {
       showError($('form-error'), `Still needed: ${missing.join('; ')}`);
       $('main-content').scrollTop = 0;
@@ -325,7 +360,10 @@
   }
 
   function contactText(p) {
-    return [p.contactMethod, p.contact].filter(Boolean).join(': ');
+    if (p.contact && typeof p.contact === 'object') {
+      return Object.entries(p.contact).map(([m, v]) => `${m}: ${v}`).join(' · ');
+    }
+    return [[].concat(p.contactMethod || []).join(', '), p.contact].filter(Boolean).join(': ');
   }
 
   function waitingCard(text) {
