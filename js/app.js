@@ -366,6 +366,20 @@
     return [[].concat(p.contactMethod || []).join(', '), p.contact].filter(Boolean).join(': ');
   }
 
+  const CONTACT_URLS = { Telegram: 'https://t.me/', Instagram: 'https://instagram.com/' };
+
+  function contactLinks(p) {
+    const links = Object.entries(savedContacts(p)).filter(([, v]) => v.trim()).map(([method, raw]) => {
+      const handle = raw.trim();
+      if (method === 'Email') return el('a', { class: 'btn', href: `mailto:${handle}`, text: `Email: ${handle}` });
+      const id = handle.replace(/^https?:\/\/(www\.)?(t\.me|instagram\.com)\//i, '').replace(/^@/, '').replace(/\/$/, '');
+      return CONTACT_URLS[method]
+        ? el('a', { class: 'btn', href: CONTACT_URLS[method] + encodeURIComponent(id), target: '_blank', rel: 'noopener', text: `${method}: @${id}` })
+        : el('span', { class: 'body-strong', text: `${method}: ${handle}` });
+    });
+    return links.length ? el('div', { class: 'contact-links' }, links) : null;
+  }
+
   function waitingCard(text) {
     return el('div', { class: 'card empty' }, el('p', { class: 'body-strong', text }));
   }
@@ -383,7 +397,7 @@
     const m = byId[accepted.mentorId];
     body.replaceChildren(el('article', { class: 'card match-card is-matched' },
       personHeader(m),
-      el('p', {}, el('span', { class: 'caption', text: 'Contact ' }), el('span', { class: 'body-strong', text: contactText(m) })),
+      contactLinks(m),
       commonList(Match.compare(me, m)),
       note(m.note, m.name),
     ));
@@ -400,7 +414,7 @@
       const t = byId[r.menteeId];
       return el('article', { class: 'card match-card is-matched' },
         personHeader(t),
-        el('p', {}, el('span', { class: 'caption', text: 'Contact ' }), el('span', { class: 'body-strong', text: contactText(t) })),
+        contactLinks(t),
         commonList(Match.compare(t, me)),
         note(t.note, t.name));
     }));

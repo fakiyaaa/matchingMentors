@@ -144,6 +144,7 @@ the entry retire when circumstances change).
 | Idea | Why declined | Revisit when |
 |---|---|---|
 | <!-- e.g. Web push notifications | Too-inconsistent UX across browsers; APNs/FCM cover the need on mobile | iOS + Android push ship and a real cross-platform request appears --> | | |
+| In-app messaging between a matched pair (2026-12-09) | Pairs already share email/Telegram/Instagram; a web app can't notify, so a first message would go unseen; hosting messages means moderation and data duties. Contacts on the match card are links that open the right app instead. | People want to talk before sharing a handle (privacy), and email notifications exist |
 
 ---
 
